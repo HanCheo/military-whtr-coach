@@ -107,15 +107,6 @@ export function ReferenceAndFaq() {
           ))}
         </div>
       </section>
-
-      <footer className="site-footer">
-        <p>
-          <strong>PassTape</strong> — Independent readiness &amp; nutrition planning calculator for U.S. service members and MEPS applicants. Not affiliated with or endorsed by the Department of Defense, U.S. Army, U.S. Navy, U.S. Air Force, U.S. Marine Corps, or MEPCOM.
-        </p>
-        <p>
-          Educational planning tool only—not medical advice. Always verify current command/MEPS body composition procedures with your unit CFL, NCOIC, or recruiter, and consult a qualified clinician before starting an aggressive calorie deficit.
-        </p>
-      </footer>
     </>
   );
 }

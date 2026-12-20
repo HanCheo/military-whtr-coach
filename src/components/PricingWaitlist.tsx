@@ -1,74 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
 import { trackEvent } from '../lib/analytics';
+import {
+  ANDROID_APK_RELEASE_URL,
+  type EntitlementState,
+  PRICING_TIERS,
+  type PricingTier,
+  handleTierPurchase,
+  restoreProAccess,
+} from '../lib/billing';
+import { getStoredJson, saveStoredJson } from '../lib/kv';
 import { BRANCHES, type BranchId } from '../lib/whtr';
-import { CheckCircleIcon, CloseIcon } from './Icons';
-
-export interface PricingTier {
-  id: 'weekly' | 'meps_8wk' | 'annual';
-  name: string;
-  price: string;
-  cadence: string;
-  audience: string;
-  recommended?: boolean;
-  checkoutUrl?: string;
-  bullets: string[];
-}
-
-function cleanEnvUrl(val: string | undefined): string | undefined {
-  const trimmed = val?.trim();
-  return trimmed && trimmed.length > 0 ? trimmed : undefined;
-}
-
-const PRICING_TIERS: PricingTier[] = [
-  {
-    id: 'weekly',
-    name: 'Weekly Pass',
-    price: '$6.99',
-    cadence: 'per week',
-    audience: 'Short-notice weigh-in or final 14-day crunch',
-    checkoutUrl: cleanEnvUrl(import.meta.env.VITE_CHECKOUT_WEEKLY),
-    bullets: [
-      'Full 4-branch WHtR & Step 2 BCA readiness alerts',
-      'Final 7-day de-bloat reminders & morning tape log',
-      'Cancel anytime right after passing inspection',
-    ],
-  },
-  {
-    id: 'meps_8wk',
-    name: '8-Week MEPS Ship Pass',
-    price: '$19.99',
-    cadence: 'one-time',
-    audience: 'Recruits preparing for MEPS & initial ship date',
-    checkoutUrl: cleanEnvUrl(import.meta.env.VITE_CHECKOUT_SHIP_PASS),
-    bullets: [
-      '8-week progressive calorie, macro, and Zone-2 pacing',
-      'Offline PWA access + printable recruiter/ship checklist',
-      'Zero recurring billing while in basic training',
-    ],
-  },
-  {
-    id: 'annual',
-    name: 'Annual Active / Reserve',
-    price: '$29.99',
-    cadence: 'per year',
-    audience: 'Covers semi-annual ABCP, BCA & PFRA cycles year-round',
-    recommended: true,
-    checkoutUrl: cleanEnvUrl(import.meta.env.VITE_CHECKOUT_ANNUAL),
-    bullets: [
-      'Year-round off-season maintenance & pre-test cut mode',
-      'Multi-cycle waist trajectory history & PFRA 20-pt tracking',
-      'Web-direct Pro access across desktop, iOS & Android PWA',
-    ],
-  },
-];
+import { CheckCircleIcon, CloseIcon, DownloadIcon, SmartphoneIcon } from './Icons';
 
 const WAITLIST_STORAGE_KEY = 'passtape_waitlist_v1';
 
 interface PricingWaitlistProps {
   currentBranch: BranchId;
+  entitlement: EntitlementState;
+  onToggleDemo: (enabled: boolean) => void;
+  onEntitlementChange: (next: EntitlementState) => void;
 }
 
-export function PricingWaitlist({ currentBranch }: PricingWaitlistProps) {
+export function PricingWaitlist({
+  currentBranch,
+  entitlement,
+  onToggleDemo,
+  onEntitlementChange,
+}: PricingWaitlistProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [selectedTier, setSelectedTier] = useState<PricingTier | null>(null);
   const [email, setEmail] = useState('');
@@ -77,22 +35,16 @@ export function PricingWaitlist({ currentBranch }: PricingWaitlistProps) {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
 
   useEffect(() => {
     setBranch(currentBranch);
   }, [currentBranch]);
 
   const handleSelectTier = (tier: PricingTier) => {
-    trackEvent('passtape_plan_select', {
-      plan_id: tier.id,
-      plan_name: tier.name,
-      price_label: `${tier.price} ${tier.cadence}`,
-      branch: currentBranch,
-      checkout_mode: tier.checkoutUrl ? 'web_direct' : 'waitlist',
-    });
-
-    if (tier.checkoutUrl) {
-      window.open(tier.checkoutUrl, '_blank', 'noopener,noreferrer');
+    const result = handleTierPurchase(tier, currentBranch);
+    if (result.action === 'checkout_opened' || result.action === 'play_billing_ready') {
+      setStatusNote(result.message);
       return;
     }
 
@@ -100,6 +52,12 @@ export function PricingWaitlist({ currentBranch }: PricingWaitlistProps) {
     setSubmitted(false);
     setErrorMsg(null);
     dialogRef.current?.showModal();
+  };
+
+  const handleRestore = async () => {
+    const res = await restoreProAccess();
+    onEntitlementChange(res.state);
+    setStatusNote(res.message);
   };
 
   const closeModal = () => {
@@ -123,18 +81,11 @@ export function PricingWaitlist({ currentBranch }: PricingWaitlistProps) {
       submittedAt: new Date().toISOString(),
     };
 
-    try {
-      const existingRaw = localStorage.getItem(WAITLIST_STORAGE_KEY);
-      const existing = existingRaw ? JSON.parse(existingRaw) : [];
-      localStorage.setItem(
-        WAITLIST_STORAGE_KEY,
-        JSON.stringify([...(Array.isArray(existing) ? existing : []), payload]),
-      );
-    } catch {
-      // Ignore storage failures
-    }
+    const existing = getStoredJson<unknown[]>(WAITLIST_STORAGE_KEY, []);
+    saveStoredJson(WAITLIST_STORAGE_KEY, [...(Array.isArray(existing) ? existing : []), payload]);
 
-    const endpoint = cleanEnvUrl(import.meta.env.VITE_WAITLIST_ENDPOINT);
+    const rawEndpoint = import.meta.env.VITE_WAITLIST_ENDPOINT?.trim();
+    const endpoint = rawEndpoint && rawEndpoint.length > 0 ? rawEndpoint : undefined;
     if (endpoint) {
       try {
         const res = await fetch(endpoint, {
@@ -168,17 +119,72 @@ export function PricingWaitlist({ currentBranch }: PricingWaitlistProps) {
     setSubmitted(true);
   };
 
+  const isPro = entitlement.plan === 'pro';
+
   return (
-    <section id="pricing" className="panel pricing-section" aria-labelledby="pricing-heading">
+    <section id="pricing" className="panel calculator-section pricing-section" aria-labelledby="pricing-heading">
       <div className="section-header-row">
         <div>
-          <h2 id="pricing-heading" className="section-title">
-            PassTape Pro Plans — Web-Direct &amp; Early Access
-          </h2>
-          <p className="section-sub">
-            The WHtR calculator, D-Day simulator, and local tracker above are free. Choose a plan for automated reminders, cross-device sync, and multi-cycle tracking.
+          <h1 id="pricing-heading" className="page-title">
+            PassTape Pro Plans &amp; Android App
+          </h1>
+          <p className="lead-copy">
+            The 4-branch WHtR calculator, D-Day simulator, and morning waist log remain free. Pro unlocks DFAC/PX meal swaps, natural-language food &amp; sodium logging, 7-day de-bloat checklist, and repeating coaching alerts.
           </p>
         </div>
+
+        <div className="action-buttons no-print">
+          <button
+            type="button"
+            className={entitlement.demoMode ? 'btn-brass btn-compact' : 'btn-secondary btn-compact'}
+            onClick={() => onToggleDemo(!entitlement.demoMode)}
+          >
+            {entitlement.demoMode ? 'Exit Preview Pro Mode' : 'Preview Pro Mode (Demo)'}
+          </button>
+          <button type="button" className="btn-secondary btn-compact" onClick={handleRestore}>
+            Restore Purchases
+          </button>
+        </div>
+      </div>
+
+      {isPro && (
+        <div className="alert-banner alert-pass" role="status">
+          <CheckCircleIcon className="icon-sm shrink-0" />
+          <div>
+            <strong>
+              {entitlement.demoMode ? 'Preview Pro Mode (Demo) Active' : 'PassTape Pro Active'}
+            </strong>{' '}
+            — All Today meal swaps, natural-language food logging, 7-day de-bloat checklist, readiness export, and daily coaching reminders are unlocked on this device.
+          </div>
+        </div>
+      )}
+
+      {statusNote && (
+        <p className="muted-sm status-feedback" role="status">
+          {statusNote}
+        </p>
+      )}
+
+      {/* Native Android APK Card */}
+      <div className="android-card">
+        <div className="android-card-copy">
+          <div className="pro-gate-title-row">
+            <SmartphoneIcon className="icon-sm shrink-0" />
+            <strong>PassTape Android App (Offline + Local Push Reminders)</strong>
+          </div>
+          <p className="muted-sm">
+            Install the Android APK from GitHub Releases for native morning waist and midday hydration notifications, offline DFAC/PX coaching, and local device persistence.
+          </p>
+        </div>
+        <a
+          href={ANDROID_APK_RELEASE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn-primary btn-compact"
+        >
+          <DownloadIcon className="icon-xs" />
+          Get Android APK
+        </a>
       </div>
 
       <div className="pricing-grid">
@@ -191,7 +197,7 @@ export function PricingWaitlist({ currentBranch }: PricingWaitlistProps) {
             >
               <div className="tier-head">
                 <div>
-                  <h3 className="tier-name">{tier.name}</h3>
+                  <h2 className="tier-name">{tier.name}</h2>
                   <p className="tier-audience">{tier.audience}</p>
                 </div>
                 {tier.recommended && <span className="rec-badge">Recommended</span>}
@@ -255,7 +261,7 @@ export function PricingWaitlist({ currentBranch }: PricingWaitlistProps) {
               <CheckCircleIcon className="icon-md text-pass" />
               <h4>Waitlist Spot Recorded</h4>
               <p>
-                We logged your interest for <strong>{selectedTier?.name}</strong> ({BRANCHES[branch].name}, target month {testMonth}). Keep using the free web calculator and 7-day protocol anytime.
+                We logged your interest for <strong>{selectedTier?.name}</strong> ({BRANCHES[branch].name}, target month {testMonth}). Keep using the free calculator or toggle Preview Pro Mode anytime.
               </p>
               <button type="button" className="btn-primary" onClick={closeModal}>
                 Back to PassTape

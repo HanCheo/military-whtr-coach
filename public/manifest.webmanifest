@@ -2,14 +2,14 @@
   "name": "PassTape — 2026 Military WHtR & Tape-Test Coach",
   "short_name": "PassTape",
   "description": "Official 2026 U.S. Military WHtR (<0.55) calculator, 4-branch compliance check, and D-Day pass protocol for Army, Navy, Air Force, Marine Corps, and MEPS.",
-  "start_url": "/military-whtr-coach/",
-  "scope": "/military-whtr-coach/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#f4f3ee",
   "theme_color": "#161b18",
   "icons": [
     {
-      "src": "/military-whtr-coach/icon.svg",
+      "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

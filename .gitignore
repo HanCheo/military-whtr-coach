@@ -3,3 +3,13 @@ dist
 .impeccable
 .DS_Store
 *.local
+PassTape-debug.apk
+*.aab
+*.keystore
+*.jks
+android/.gradle
+android/build
+android/app/build
+android/app/src/main/assets/public
+android/captures
+android/local.properties
