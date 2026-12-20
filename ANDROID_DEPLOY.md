@@ -20,7 +20,7 @@ npx cap open android
 
 `.github/workflows/android-build.yml` runs on every push and pull request to `main`:
 
-- Installs Node 22 and Temurin Java 21.
+- Installs Node 24 and Temurin Java 21.
 - Builds relative-path web assets (`VITE_BASE_PATH=./ npm run build`) and runs `npx cap sync android`.
 - Compiles `android/app/build/outputs/apk/debug/app-debug.apk` and uploads the `PassTape-debug-apk` workflow artifact.
 - On `main`, publishes `PassTape-debug.apk` (and `PassTape-release.aab` when signing secrets are configured) to the `android-latest` GitHub Release:
