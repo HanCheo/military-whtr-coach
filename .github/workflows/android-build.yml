@@ -59,7 +59,8 @@ jobs:
           path: PassTape-debug.apk
 
       - name: Build Signed Release AAB (when keystore secret is configured)
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        id: release_aab
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         working-directory: android
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -67,13 +68,18 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 not set; skipping signed AAB build."
+            exit 0
+          fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/passtape-release.jks"
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/passtape-release.jks"
           ./gradlew bundleRelease --no-daemon
           cp app/build/outputs/bundle/release/app-release.aab ../PassTape-release.aab
+          echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload Release AAB artifact
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: ${{ steps.release_aab.outputs.built == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: PassTape-release-aab
